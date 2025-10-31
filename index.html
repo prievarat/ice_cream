@@ -1,0 +1,290 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Ice-Cream Sellers — Interactive (Hotelling)</title>
+<style>
+  :root{
+    --ink:#0f172a; --muted:#6b7280; --sea:#7cc0ff; --sand:#ffe388;
+    --truckA:#3b82f6; --truckB:#ef4444; --good:#10b981; --bad:#ef4444;
+  }
+  *{box-sizing:border-box}
+  body{margin:0;font-family:system-ui,Inter,Segoe UI,Roboto,Arial;background:#f7f8fb;color:var(--ink)}
+  .wrap{max-width:1100px;margin:0 auto;padding:16px}
+  h1{margin:0 0 8px 0;font-size:24px}
+  .sceneCard{background:#fff;border-radius:16px;padding:16px;box-shadow:0 8px 24px rgba(0,0,0,.06)}
+  #vizWrap{display:flex;justify-content:center}
+  #scene{max-width:100%;height:auto}
+  .hud{display:flex;flex-wrap:wrap;gap:14px;margin-top:10px;color:var(--muted);font-size:15px}
+  .hud strong{color:var(--ink)}
+  .panel{margin-top:16px;background:#fff;border-radius:16px;padding:16px;box-shadow:0 8px 24px rgba(0,0,0,.06)}
+  .panel h2{margin:0 0 6px 0;font-size:18px}
+  .q{font-weight:600}
+  form .choice{display:block;margin:.4rem 0}
+  .btns{display:flex;gap:8px;margin-top:10px}
+  button{border:0;border-radius:10px;padding:10px 14px;font-weight:700;cursor:pointer;background:#111827;color:#fff}
+  .ghost{background:#e5e7eb;color:#111827}
+  .ok{color:var(--good);font-weight:700;margin-top:8px}
+  .err{color:var(--bad);font-weight:700;margin-top:8px}
+  .hint{color:#6b7280;font-size:13px;margin-top:4px}
+  .legend{display:flex;gap:12px;align-items:center;margin-bottom:8px}
+  .dot{width:12px;height:12px;border-radius:50%}
+  @media (max-width:900px){ h1{font-size:20px} }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>The story of the ice-cream sellers</h1>
+
+  <div class="sceneCard">
+    <div class="legend">
+      <div class="dot" style="background:var(--truckA)"></div> A
+      <div class="dot" style="background:var(--truckB)"></div> B
+      <span style="margin-left:auto;color:#6b7280">Drag the trucks along the sand</span>
+    </div>
+    <div id="vizWrap">
+      <!-- Big central scene -->
+      <svg id="scene" viewBox="0 0 1200 340" width="1200" height="340" aria-label="Hotelling beach">
+        <rect x="0" y="0" width="1200" height="120" fill="var(--sea)"/>
+        <rect x="0" y="120" width="1200" height="160" fill="var(--sand)"/>
+        <rect x="0" y="280" width="1200" height="2" fill="#d1d5db"/>
+        <line id="midline" x1="600" y1="120" x2="600" y2="280" stroke="#11182733" stroke-width="3" stroke-dasharray="8 8"/>
+        <g id="dots"></g>
+
+        <!-- A -->
+        <g id="truckA" transform="translate(240,190)" cursor="grab">
+          <rect x="-24" y="-24" rx="6" ry="6" width="48" height="48" fill="var(--truckA)"/>
+          <rect x="-28" y="-6" width="56" height="10" fill="#00000020"/>
+          <circle cx="-14" cy="23" r="6" fill="#111827"/>
+          <circle cx="14" cy="23" r="6" fill="#111827"/>
+          <text x="0" y="-33" text-anchor="middle" font-size="18" font-weight="800">A</text>
+        </g>
+
+        <!-- B -->
+        <g id="truckB" transform="translate(960,190)" cursor="grab" visibility="hidden">
+          <rect x="-24" y="-24" rx="6" ry="6" width="48" height="48" fill="var(--truckB)"/>
+          <rect x="-28" y="-6" width="56" height="10" fill="#00000020"/>
+          <circle cx="-14" cy="23" r="6" fill="#111827"/>
+          <circle cx="14" cy="23" r="6" fill="#111827"/>
+          <text x="0" y="-33" text-anchor="middle" font-size="18" font-weight="800">B</text>
+        </g>
+      </svg>
+    </div>
+
+    <div class="hud">
+      <span>Share A: <strong id="shareA">100%</strong></span>
+      <span>Share B: <strong id="shareB">0%</strong></span>
+      <span>Avg. walking distance: <strong id="avgDist">—</strong> m</span>
+      <span>Revenue A: <strong id="revA">100</strong></span>
+      <span>Revenue B: <strong id="revB">0</strong></span>
+    </div>
+  </div>
+
+  <div class="panel">
+    <h2 id="stepTitle">Step 1 — One seller</h2>
+    <div id="stepText" class="q">Why is this good for the seller when they are alone?</div>
+    <form id="stepForm"></form>
+    <div id="msg"></div>
+    <div class="btns">
+      <button id="btnCheck" type="button">Check</button>
+      <button id="btnNext" class="ghost" type="button">Next</button>
+      <button id="btnReset" class="ghost" type="button">Reset positions</button>
+    </div>
+    <div class="hint" id="hint"></div>
+  </div>
+</div>
+
+<script>
+/* ====== State ====== */
+const S = {
+  w:1200, left:24, right:1176, y:190,
+  step:1,
+  customers:[],
+  A:240, B:960, showB:false,
+  drag:{A:true,B:false},
+  price:1,
+};
+
+const $ = s => document.querySelector(s);
+const dotsG = $('#dots'), midline = $('#midline');
+const truckA = $('#truckA'), truckB = $('#truckB');
+const shareAEl=$('#shareA'), shareBEl=$('#shareB'), avgDistEl=$('#avgDist'), revAEl=$('#revA'), revBEl=$('#revB');
+const stepForm = $('#stepForm'), stepTitle=$('#stepTitle'), stepText=$('#stepText'), msg=$('#msg'), hint=$('#hint');
+
+/* ====== Helpers ====== */
+const clamp=(x,a,b)=>Math.max(a,Math.min(b,x));
+const meters=px=>Math.round(px/1200*1000);
+
+/* ====== Customers ====== */
+function seedCustomers(n=300){
+  S.customers=[];
+  for(let i=0;i<n;i++){
+    const x = 12 + (i/(n-1))* (1200-24);
+    const jitter = (Math.random()-.5)*6;
+    S.customers.push({x:x+jitter, y:210+(Math.random()-.5)*6, pick:'A'});
+  }
+}
+
+/* ====== Renderers ====== */
+function setTruck(which,x){
+  x=clamp(x,S.left,S.right);
+  if(which==='A'){S.A=x; truckA.setAttribute('transform',`translate(${x},${S.y})`);}
+  else{S.B=x; truckB.setAttribute('transform',`translate(${x},${S.y})`);}
+  updateScene();
+}
+function drawDots(){
+  dotsG.innerHTML='';
+  const cssA=getComputedStyle(document.documentElement).getPropertyValue('--truckA');
+  const cssB=getComputedStyle(document.documentElement).getPropertyValue('--truckB');
+  for(const c of S.customers){
+    const el=document.createElementNS('http://www.w3.org/2000/svg','circle');
+    el.setAttribute('cx',c.x); el.setAttribute('cy',c.y); el.setAttribute('r',3);
+    el.setAttribute('fill', c.pick==='A'?cssA:cssB);
+    dotsG.appendChild(el);
+  }
+}
+function updateScene(){
+  const boundary = S.showB ? (S.A+S.B)/2 : 600;
+  midline.setAttribute('x1',boundary); midline.setAttribute('x2',boundary);
+
+  let n=S.customers.length, countA=0, sumDist=0;
+  for(const c of S.customers){
+    const dA=Math.abs(c.x-S.A);
+    const dB=S.showB?Math.abs(c.x-S.B):Infinity;
+    c.pick = (dA<=dB)?'A':'B';
+    sumDist += Math.min(dA,dB);
+  }
+  drawDots();
+
+  if(!S.showB){ countA=n; }
+  else{ countA=S.customers.filter(c=>c.pick==='A').length; }
+  const pA=Math.round(100*countA/n), pB=100-pA;
+  const avg= n? meters(sumDist/n) : 0;
+
+  shareAEl.textContent = S.showB? `${pA}%` : '100%';
+  shareBEl.textContent = S.showB? `${pB}%` : '0%';
+  avgDistEl.textContent = avg;
+
+  revAEl.textContent = Math.round((S.showB? pA:100));
+  revBEl.textContent = Math.round((S.showB? pB:0));
+}
+
+/* ====== Drag ====== */
+function makeDraggable(el,which){
+  let drag=false;
+  el.addEventListener('pointerdown',e=>{
+    if(!S.drag[which]) return;
+    drag=true; el.setPointerCapture(e.pointerId); el.style.cursor='grabbing';
+  });
+  el.addEventListener('pointermove',e=>{
+    if(!drag) return;
+    const svg=$('#scene'); const pt=svg.createSVGPoint();
+    pt.x=e.clientX; pt.y=e.clientY;
+    const loc=pt.matrixTransform(svg.getScreenCTM().inverse());
+    setTruck(which,loc.x);
+  });
+  el.addEventListener('pointerup',()=>{drag=false; el.style.cursor='grab';});
+}
+makeDraggable(truckA,'A');
+makeDraggable(truckB,'B');
+
+/* ====== Steps ====== */
+const STEPS = {
+  1:{
+    title:'Step 1 — One seller',
+    text:'Why is this good for the seller when they are alone?',
+    form:()=>`
+      <label class="choice"><input type="radio" name="s1" value="monopoly"> They capture 100% of customers (monopoly).</label>
+      <label class="choice"><input type="radio" name="s1" value="middle"> Being in the middle shortens walking distance for everyone.</label>
+      <label class="choice"><input type="radio" name="s1" value="price"> Prices are higher because the beach is long.</label>
+    `,
+    check:(v)=> v.get('s1')==='monopoly' ? ['Correct: no rival → all customers.',true] : ['Not quite. With one seller, location doesn’t change share.',false],
+    onEnter:()=>{ S.showB=false; S.drag.A=true; S.drag.B=false; truckB.setAttribute('visibility','hidden'); setTruck('A',240); }
+  },
+  2:{
+    title:'Step 2 — A second seller arrives',
+    text:'Move **both** trucks to split the beach fairly.',
+    form:()=>`<div class="hint">Tip: mirror A and B so the dashed line is near the center.</div>`,
+    check:()=> {
+      const centerOk = Math.abs(((S.A+S.B)/2)-600) < 30;
+      return centerOk ? ['Nice! That gives ~50% to each.',true] : ['Try mirroring the positions so the midpoint sits near the center.',false];
+    },
+    onEnter:()=>{ S.showB=true; truckB.setAttribute('visibility','visible'); S.drag.A=true; S.drag.B=true; setTruck('A',300); setTruck('B',900); }
+  },
+  3:{
+    title:'Step 3 — What’s the split?',
+    text:'When the trucks are symmetric, what’s the customer split?',
+    form:()=>`
+      <label class="choice"><input type="radio" name="s3" value="5050"> 50% — 50%</label>
+      <label class="choice"><input type="radio" name="s3" value="6040"> 60% — 40%</label>
+      <label class="choice"><input type="radio" name="s3" value="7030"> 70% — 30%</label>
+    `,
+    check:(v)=> v.get('s3')==='5050' ? ['Correct. The boundary is in the middle → equal shares.',true] : ['Not quite — with symmetry it’s 50–50.',false],
+    onEnter:()=>{ S.drag.A=true; S.drag.B=true; }
+  },
+  4:{
+    title:'Step 4 — Best response for A',
+    text:'If A wants a bigger share, which way should A move?',
+    form:()=>`
+      <label class="choice"><input type="radio" name="s4" value="toward"> Toward B (toward the middle)</label>
+      <label class="choice"><input type="radio" name="s4" value="away"> Away from B (toward the edge)</label>
+    `,
+    check:(v)=> v.get('s4')==='toward' ? ['Yes—toward the middle shifts the boundary toward A.',true] : ['Away from B gives up central customers.',false],
+    onEnter:()=>{ S.drag.A=true; S.drag.B=false; }
+  },
+  5:{
+    title:'Step 5 — B responds',
+    text:'Now let B move. What happens?',
+    form:()=>`<div class="hint">Drag B. You’ll see both keep moving toward the middle until they meet.</div>`,
+    check:()=>['This process converges to both in the middle (location Nash equilibrium).',true],
+    onEnter:()=>{ S.drag.A=false; S.drag.B=true; }
+  },
+  6:{
+    title:'Step 6 — Reflection',
+    text:'Is the equilibrium good for customers?',
+    form:()=>`
+      <label class="choice"><input type="radio" name="s6" value="good"> Good — many customers are near at least one seller.</label>
+      <label class="choice"><input type="radio" name="s6" value="bad"> Not ideal — average distance would be lower if they spread out.</label>
+      <label class="choice"><input type="radio" name="s6" value="depends"> It depends: firm incentives vs consumer welfare.</label>
+    `,
+    check:(v)=> v.get('s6') ? ['Nice summary: stable for firms, not perfectly optimal for welfare.',true] : ['Choose one to finish.',false],
+    onEnter:()=>{ S.drag.A=true; S.drag.B=true; }
+  }
+};
+
+function renderStep(){
+  const st = STEPS[S.step];
+  stepTitle.textContent = st.title;
+  stepText.innerHTML   = st.text;
+  stepForm.innerHTML   = st.form();
+  msg.innerHTML=''; msg.className='';
+  st.onEnter && st.onEnter();
+  updateScene();
+}
+
+/* ====== Buttons ====== */
+$('#btnCheck').addEventListener('click',()=>{
+  const st=STEPS[S.step];
+  const fd = new FormData(stepForm);
+  const [text, ok] = st.check(fd);
+  msg.textContent = text;
+  msg.className = ok ? 'ok' : 'err';
+});
+$('#btnNext').addEventListener('click',()=>{
+  if(S.step<6){ S.step++; renderStep(); }
+  else { msg.textContent='End of lesson. Keep experimenting!'; msg.className='ok'; }
+});
+$('#btnReset').addEventListener('click',()=>{
+  if(S.step<=2){ setTruck('A',300); setTruck('B',900); }
+  else { setTruck('A',570); setTruck('B',630); }
+  msg.textContent=''; msg.className='';
+});
+
+/* ====== Start ====== */
+seedCustomers(320);
+drawDots();
+renderStep();
+</script>
+</body>
+</html>
